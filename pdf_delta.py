@@ -9,6 +9,14 @@ def normalize_text(s: str) -> str:
     s = re.sub(r"utm_[a-z]+=.*?(?=[\s&]|$)", "", s, flags=re.IGNORECASE)
     return s.strip()
 
+
+def format_snippet(text: str, limit: int) -> str:
+    """Normalize snippet text and limit its length for Markdown tables."""
+    text = normalize_text(text)
+    if limit and len(text) > limit:
+        text = text[: max(0, limit - 1)].rstrip() + "…"
+    return text
+
 def extract_page_text(page) -> str:
     text = page.get_text("text") or ""
     text = normalize_text(text)
@@ -78,16 +86,24 @@ def run_pdf_delta_auto(path_a: str, path_b: str, snippet_chars=200) -> str:
 
         if a and not b:
             removals += 1
-            rows.append((k, "Removed", k, a[:snippet_chars], ""))
+            rows.append((k, "Removed", k, format_snippet(a, snippet_chars), ""))
         elif b and not a:
             additions += 1
-            rows.append((k, "Added", k, "", b[:snippet_chars]))
+            rows.append((k, "Added", k, "", format_snippet(b, snippet_chars)))
         else:
             if a != b:
                 modifications += 1
                 diffs = diff_snippets(a, b, context=snippet_chars//2)
                 for orig_snip, rev_snip in diffs:
-                    rows.append((k, "Modified", k, orig_snip, rev_snip))
+                    rows.append(
+                        (
+                            k,
+                            "Modified",
+                            k,
+                            format_snippet(orig_snip, snippet_chars),
+                            format_snippet(rev_snip, snippet_chars),
+                        )
+                    )
 
     # Count email mentions
     total_emails = sum("email" in (orig + rev).lower() for _, _, _, orig, rev in rows)
