@@ -120,8 +120,8 @@ def run_pdf_delta_auto(path_a: str, path_b: str, snippet_chars=200) -> str:
     md.append("|-----------|------|---------|------------------|-----------------|")
 
     for cid, typ, page_id, orig, rev in rows:
-        orig = orig.replace("|", "\|")
-        rev = rev.replace("|", "\|")
+        orig = orig.replace("|", r"\|")
+        rev = rev.replace("|", r"\|")
         md.append(f"| {cid} | {typ} | {page_id} | {orig} | {rev} |")
 
     return "\n".join(md)
