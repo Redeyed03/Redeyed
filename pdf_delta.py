@@ -1,5 +1,13 @@
-import os, re, fitz, difflib
+import os, re, difflib
 from typing import List, Dict, Tuple
+
+try:
+    import fitz  # type: ignore
+except ImportError as exc:  # pragma: no cover - exercised via runtime usage
+    fitz = None  # type: ignore
+    _FITZ_IMPORT_ERROR = exc
+else:
+    _FITZ_IMPORT_ERROR = None
 
 def normalize_text(s: str) -> str:
     if not s:
@@ -8,6 +16,14 @@ def normalize_text(s: str) -> str:
     s = re.sub(r"\s+", " ", s)
     s = re.sub(r"utm_[a-z]+=.*?(?=[\s&]|$)", "", s, flags=re.IGNORECASE)
     return s.strip()
+
+
+def format_snippet(text: str, limit: int) -> str:
+    """Normalize snippet text and limit its length for Markdown tables."""
+    text = normalize_text(text)
+    if limit and len(text) > limit:
+        text = text[: max(0, limit - 1)].rstrip() + "…"
+    return text
 
 def extract_page_text(page) -> str:
     text = page.get_text("text") or ""
@@ -29,7 +45,16 @@ def extract_page_text(page) -> str:
     print(f"[WARN] Empty or unreadable page: index={page.number}")
     return ""
 
+def _require_fitz():
+    if fitz is None:
+        raise RuntimeError(
+            "PyMuPDF (the 'fitz' module) is required to extract text from PDFs. "
+            "Install it with 'pip install PyMuPDF' in an environment with internet access."
+        ) from _FITZ_IMPORT_ERROR
+
+
 def extract_text_per_page(pdf_path: str) -> List[str]:
+    _require_fitz()
     doc = fitz.open(pdf_path)
     texts = [extract_page_text(page) for page in doc]
     doc.close()
@@ -78,16 +103,24 @@ def run_pdf_delta_auto(path_a: str, path_b: str, snippet_chars=200) -> str:
 
         if a and not b:
             removals += 1
-            rows.append((k, "Removed", k, a[:snippet_chars], ""))
+            rows.append((k, "Removed", k, format_snippet(a, snippet_chars), ""))
         elif b and not a:
             additions += 1
-            rows.append((k, "Added", k, "", b[:snippet_chars]))
+            rows.append((k, "Added", k, "", format_snippet(b, snippet_chars)))
         else:
             if a != b:
                 modifications += 1
                 diffs = diff_snippets(a, b, context=snippet_chars//2)
                 for orig_snip, rev_snip in diffs:
-                    rows.append((k, "Modified", k, orig_snip, rev_snip))
+                    rows.append(
+                        (
+                            k,
+                            "Modified",
+                            k,
+                            format_snippet(orig_snip, snippet_chars),
+                            format_snippet(rev_snip, snippet_chars),
+                        )
+                    )
 
     # Count email mentions
     total_emails = sum("email" in (orig + rev).lower() for _, _, _, orig, rev in rows)
@@ -104,16 +137,21 @@ def run_pdf_delta_auto(path_a: str, path_b: str, snippet_chars=200) -> str:
     md.append("|-----------|------|---------|------------------|-----------------|")
 
     for cid, typ, page_id, orig, rev in rows:
-        orig = orig.replace("|", "\|")
-        rev = rev.replace("|", "\|")
+        orig = orig.replace("|", r"\|")
+        rev = rev.replace("|", r"\|")
         md.append(f"| {cid} | {typ} | {page_id} | {orig} | {rev} |")
 
     return "\n".join(md)
 
 if __name__ == "__main__":
     import sys
+
     if len(sys.argv) != 3:
         print("Usage: python pdf_delta_advanced.py original.pdf revised.pdf")
         sys.exit(1)
 
-    print(run_pdf_delta_auto(sys.argv[1], sys.argv[2]))
+    try:
+        print(run_pdf_delta_auto(sys.argv[1], sys.argv[2]))
+    except RuntimeError as exc:
+        print(f"Error: {exc}")
+        sys.exit(2)
