@@ -1,5 +1,13 @@
-import os, re, fitz, difflib
+import os, re, difflib
 from typing import List, Dict, Tuple
+
+try:
+    import fitz  # type: ignore
+except ImportError as exc:  # pragma: no cover - exercised via runtime usage
+    fitz = None  # type: ignore
+    _FITZ_IMPORT_ERROR = exc
+else:
+    _FITZ_IMPORT_ERROR = None
 
 def normalize_text(s: str) -> str:
     if not s:
@@ -37,7 +45,16 @@ def extract_page_text(page) -> str:
     print(f"[WARN] Empty or unreadable page: index={page.number}")
     return ""
 
+def _require_fitz():
+    if fitz is None:
+        raise RuntimeError(
+            "PyMuPDF (the 'fitz' module) is required to extract text from PDFs. "
+            "Install it with 'pip install PyMuPDF' in an environment with internet access."
+        ) from _FITZ_IMPORT_ERROR
+
+
 def extract_text_per_page(pdf_path: str) -> List[str]:
+    _require_fitz()
     doc = fitz.open(pdf_path)
     texts = [extract_page_text(page) for page in doc]
     doc.close()
@@ -128,8 +145,13 @@ def run_pdf_delta_auto(path_a: str, path_b: str, snippet_chars=200) -> str:
 
 if __name__ == "__main__":
     import sys
+
     if len(sys.argv) != 3:
         print("Usage: python pdf_delta_advanced.py original.pdf revised.pdf")
         sys.exit(1)
 
-    print(run_pdf_delta_auto(sys.argv[1], sys.argv[2]))
+    try:
+        print(run_pdf_delta_auto(sys.argv[1], sys.argv[2]))
+    except RuntimeError as exc:
+        print(f"Error: {exc}")
+        sys.exit(2)
